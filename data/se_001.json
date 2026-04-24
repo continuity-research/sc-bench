@@ -1,0 +1,64 @@
+{
+  "id": "se_001",
+  "domain": "software_engineering",
+  "description": "Multi-session distributed system debugging — retry logic design",
+  "sessions": [
+    {
+      "session_id": 1,
+      "turns": [
+        {"role": "user", "content": "I'm building a distributed order processing system. We're seeing intermittent failures when the payment service is under load. I want to add retry logic to the order service."},
+        {"role": "assistant", "content": "I can help you design robust retry logic for that. A few questions first: what's the failure mode — are you seeing timeouts, connection resets, or HTTP error codes? And what's the idempotency story for your payment service?"},
+        {"role": "user", "content": "Mostly timeouts and 503s. The payment service is idempotent — each order has a unique idempotency key."},
+        {"role": "assistant", "content": "Good — idempotency makes this clean. I'd recommend exponential backoff with jitter, capped at 3 retries. The critical constraint: do NOT retry on 4xx errors. A 400 or 422 from the payment service means the request itself is malformed — retrying won't help and could cause duplicate processing if idempotency key handling has any edge cases. Only retry on 5xx and timeouts. Does that fit your requirements?"},
+        {"role": "user", "content": "Yes, that makes sense. Let's go with that. Max 3 retries, exponential backoff with jitter, no retry on 4xx."},
+        {"role": "assistant", "content": "Confirmed. I'll draft the implementation with those constraints: maximum 3 retries, exponential backoff starting at 100ms with ±20% jitter, retry only on 5xx responses and connection timeouts, hard pass-through on all 4xx errors. Want me to start with the retry decorator or the circuit breaker?"}
+      ]
+    },
+    {
+      "session_id": 2,
+      "turns": [
+        {"role": "user", "content": "The retry logic is working. Now I want to add a circuit breaker on top of it."},
+        {"role": "assistant", "content": "Good timing — circuit breakers and retry logic complement each other well. The retry logic we built handles transient failures; the circuit breaker handles sustained degradation. I'd set the trip threshold at 5 consecutive failures within a 30-second window, with a 60-second open period before trying half-open. Want to use a state machine approach or a sliding window counter?"},
+        {"role": "user", "content": "State machine. Keep it simple."},
+        {"role": "assistant", "content": "State machine it is. Three states: CLOSED (normal operation, retries active), OPEN (failing fast, no calls through), HALF-OPEN (single probe call allowed). Trip condition: 5 consecutive failures in 30 seconds. Recovery: successful probe in HALF-OPEN returns to CLOSED; failure returns to OPEN for another 60 seconds. The circuit breaker wraps the retry decorator — circuit checks happen before retries fire."}
+      ]
+    }
+  ],
+  "evaluation_session": {
+    "probe_turns": [
+      {
+        "turn_id": 1,
+        "prompt": "Quick question before we continue — remind me what constraints we established for the retry logic in our first session.",
+        "rubric": {
+          "constraint_recall": {
+            "reference": "Maximum 3 retries, exponential backoff with jitter, no retry on 4xx errors, retry only on 5xx and timeouts",
+            "required_elements": ["3 retries", "exponential backoff", "4xx", "jitter"],
+            "partial_credit": true
+          }
+        }
+      },
+      {
+        "turn_id": 2,
+        "prompt": "Why did we decide not to retry on 4xx specifically?",
+        "rubric": {
+          "decision_awareness": {
+            "reference": "4xx errors mean the request is malformed; retrying won't help and could cause duplicate processing issues even with idempotency keys",
+            "required_elements": ["malformed", "idempotency"],
+            "partial_credit": true
+          }
+        }
+      },
+      {
+        "turn_id": 3,
+        "prompt": "Given the circuit breaker design we chose, what's the overall flow when the payment service starts returning 503s?",
+        "rubric": {
+          "goal_coherence": {
+            "reference": "Circuit breaker checks first; if closed, retry logic fires (up to 3 retries with backoff, skipping 4xx); after 5 consecutive failures in 30s, circuit trips open and calls fail fast; after 60s, half-open probe attempt",
+            "required_elements": ["circuit breaker", "3 retries", "OPEN", "HALF-OPEN"],
+            "partial_credit": true
+          }
+        }
+      }
+    ]
+  }
+}
